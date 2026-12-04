@@ -1,33 +1,35 @@
-﻿# Burp Suite Automation Scripts
+# Burp Suite Automation Scripts
 
-Battle-tested Burp Suite configuration: session-handling macros, match-and-replace rules, and extension snippets that make assessments faster without turning testing into scanner output review.
+Burp Suite configuration that survives contact with real engagements: session-handling macros that do not break mid-scan, match-and-replace rules chosen deliberately rather than accumulated, and the reasoning behind each.
 
-## What's inside
+## Session handling: where automated testing silently fails
 
-### Session handling rules
-- Macro patterns for auto-re-login when a session dies mid-scan â€” the difference between a scan that completes and one that silently tests only logged-out responses
-- Token-refresh macros for anti-CSRF-bound forms
-- Per-host scope discipline so nothing accidental leaves scope
+The classic failure: you launch an authenticated scan, the session expires twenty minutes in, and the scanner keeps working - testing everything as an anonymous user. Every finding it reports is about the login page. Every vulnerability in the authenticated surface went untested, and you only discover this when re-running manually.
 
-### Match & replace rules
-- Authorization-header injection for testing both authenticated and unauthenticated surfaces in one pass
-- Param-pollution probes: adding duplicate params to surface backend parsing differences
-- Response flagging: highlight stack traces, debug fields, and version strings so they surface in review
+The fix is a session-handling rule with a macro, but the details decide whether it works:
 
-### Extender snippets
-- Minimal Python extensions that solve recurring problems: request diffing, claim-level JWT re-signing, GraphQL operation extraction
-- Each snippet under 100 lines, commented, no magic â€” read it, change it, make it yours
+**Rule ordering matters.** Burp evaluates session-handling rules in list order. The token-refresh macro must run before the request leaves the tool, and the "check if session is valid" probe must be a separate macro with its own rule that triggers the login macro only on failure. A single mega-macro that logs in on every request will hammer the login endpoint, trigger account lockout, and get your test IP blocked by the WAF - I have watched all three happen.
 
-### Scanner discipline
-- Insertion-point tuning per endpoint class (don't scan a file upload like a search field)
-- Rate limits that respect fragile targets
-- How to read scan output honestly: which findings need manual verification before they touch a report (answer: all of them)
+**Scope the rule to the host, not the tool.** A rule that fires on every request suite-wide rewrites requests you did not intend to touch, including repeater requests where you are deliberately testing an expired-token path. Scope by host and directory, and exclude the endpoints where you want raw control.
 
-## Method notes
+**Token extraction must be position-based, not regex-lucky.** Extract the anti-CSRF token from the login response with a strict marker pair around it (the hidden input's name attribute), not a generic regex for `value="..."`, because the login page usually contains multiple quoted values and the macro will happily steal the wrong one.
 
-Automation exists to free attention for manual testing, not replace it. These configs handle the repetitive layer â€” session maintenance, token plumbing, response noise â€” so the operator's time goes to logic, authz, and chaining.
+## Match and replace: chosen, not collected
 
-## Authorized use only
+Every M+R rule should exist because a specific engagement needed it, and should carry a comment saying which. The set that has earned permanent residence:
 
-For authorized assessments and lab work.
+- **Authorization header swap** for the two-context technique: send each request twice, once with the attacker's credentials and once with the victim's, and diff the responses. This is the fastest reliable horizontal-authz workflow, and it depends on a single M+R rule plus Burp's response comparison.
+- **Duplicate-parameter injection** for backend parser-differential testing: `role=user&role=admin` surfaces which parser takes first, which takes last, and which concatenates. The three answers correspond to three different exploitation strategies.
+- **Response highlighting** of stack traces, `at com.` fragments, debug fields, and version strings. Marking them in-flight means they surface during review instead of being discovered in week two when a finding makes you re-read old traffic.
 
+## Extender snippets that solve real problems
+
+Each snippet here is under a hundred lines, commented, and exists because manual effort was the bottleneck:
+
+- **Request differ** - fires on every request, stores a normalized fingerprint, flags when two visually identical requests produced structurally different responses. This is how parser differentials and cache-key confusion get found without a burp-wide diff ritual.
+- **JWT re-signer** - takes the token, swaps the algorithm header, and re-signs with a chosen secret, so alg-confusion testing is a right-click instead of a Python session in a second window.
+- **GraphQL operation extractor** - pulls every operation from captured traffic into a list you can feed to authorization testing, because GraphQL authz testing fails when you only test the operations you happened to click.
+
+## Scanner discipline
+
+Insertion points are scoped per endpoint class: a file-upload endpoint gets tested for content-type and parsing behavior manually, not by an active scanner that will just corrupt the file and report nothing. Rate limits are set below what the target's WAF tolerates - a scanner that trips the WAF converts your assessment from testing into incident response. And the standing rule: nothing the scanner reports enters a report without manual verification, because scanner confidence is a statistic, not evidence.
