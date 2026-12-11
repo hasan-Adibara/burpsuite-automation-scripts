@@ -1,0 +1,51 @@
+# Lab: Burp automation session machinery (burpsuite-automation-scripts)
+# Stand up a vulnerable web target with a deliberately short session TTL plus
+# a proxy sidecar, then exercise the probe-then-renew session logic against
+# real traffic. Isolated lab network only.
+#
+# SETUP (~15 minutes):
+#   1. docker compose -f burpsuite-automation-scripts-lab.yml up -d
+#   2. Target up at http://127.0.0.1:3000 (juice-shop-class app; its JWT
+#      sessions expire, which is exactly the behavior the rules must survive).
+#   3. Proxy layer at http://127.0.0.1:8080 (mitmproxy in regular mode):
+#        mitmproxy --mode regular --set flow_detail=2
+#      Route traffic through it (browser proxy or curl -x) and log in as any
+#      demo user to obtain a session.
+#   4. Reproduce the failure first: park the session until expiry (or forge a
+#      stale cookie value in DevTools), then replay authenticated requests --
+#      observe the app answering as anonymous while the requests still carry
+#      the dead cookie. That silent drift is the failure this lab exists to
+#      demonstrate.
+#   5. Run the offline driver:
+#        python v5-poc/burpsuite-automation-scripts-poc.py
+#      It plans the same request through probe-then-renew rules and selftests
+#      the ordering, token extraction, and scope-honoring M+R compiler.
+#   6. Expected: the planner emits [probe, renew] for a stale session and
+#      [probe, release] for a valid one, and never emits a login-per-request
+#      plan -- the anti-lockout guarantee, proven offline.
+#   7. In Burp proper: mirror the rules under Settings > Sessions with the
+#      same ordering, scope the rule to the target host, and confirm the
+#      macro history shows one probe per request and renewals only on 401.
+#
+# All credentials and hosts are lab-only. Never aim proxy tooling at systems
+# you do not have written authorization to test.
+
+services:
+  target:
+    image: bkimminich/juice-shop:latest
+    container_name: lab-target
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  proxy:
+    image: mitmproxy/mitmproxy:latest
+    container_name: lab-proxy
+    depends_on:
+      - target
+    command: ["mitmdump", "--mode", "regular", "--set", "flow_detail=2"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+# One-shot setup: docker compose -f burpsuite-automation-scripts-lab.yml up -d
