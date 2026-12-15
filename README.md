@@ -116,3 +116,14 @@ Expected output shape: `[SELFTEST] rule order: probe -> renew (login-per-request
 ---
 
 **Hasan Adibara** -- Pentest Team Lead (MTN Irancell), Red Team Operations, Web & Network Penetration Testing. PTES / OWASP / MITRE ATT&CK.
+
+## The senior layer
+
+### Where it breaks at scale
+Match-replace rules and macros are the known craft; the senior surface is *session-state automation as an exploitation enabler* — the multi-step flows (login ceremony, MFA enrollment, the token rotation that breaks every naive replay) automated precisely enough that vulnerability testing across the flow becomes possible, because the hardest bugs live past the third request. At scale the automation is honest about Burp's boundaries: where the extension model struggles and raw Python with proxy passthrough takes over.
+
+### The advanced variant
+Two disciplines past macros: *the custom extension points* (session-handling triggers keyed on response signatures, the request-template engine for parameterized replay, and the in-tool checks that flag interesting responses automatically — the suite should notice what you would notice, then show you everything it flagged), and *the evidence pipeline* (each interesting exchange auto-exported with request, response, and context metadata, formatted for the finding template — the tooling should make the report write itself, because the analyst's hours belong to thinking). The advanced suite is versioned with the methodology it serves.
+
+### The hand-off
+The Python side of the pipeline is `python-pentest-toolkit`; the methodology the automation serves is `web-pentest-methodology` and `api-security-testing-lab`; the report it feeds is `pentest-report-templates`.
